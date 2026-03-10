@@ -28,6 +28,19 @@ export const calculateWorkedHours = (entryTime: string, exitTime: string, pauseT
 export const formatHours = (hours: number): string => {
   const h = Math.floor(hours);
   const m = Math.round((hours - h) * 60);
+  // Gérer le cas où l'arrondi donne 60 minutes
+  if (m === 60) {
+    return `${h + 1}h00`;
+  }
+  // Gérer les nombres négatifs correctement
+  if (hours < 0) {
+    const absH = Math.floor(Math.abs(hours));
+    const absM = Math.round((Math.abs(hours) - absH) * 60);
+    if (absM === 60) {
+      return `-${absH + 1}h00`;
+    }
+    return `-${absH}h${absM.toString().padStart(2, '0')}`;
+  }
   return `${h}h${m.toString().padStart(2, '0')}`;
 };
 

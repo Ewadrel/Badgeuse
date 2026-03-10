@@ -8,6 +8,7 @@ import { BarChart3, TrendingUp, Calendar, Clock, Coffee } from 'lucide-react';
 const AnalyticsPage: React.FC = () => {
   const [entries, setEntries] = useState<TimeEntry[]>([]);
   const [selectedWeek, setSelectedWeek] = useState<number>(getWeekNumber(new Date()));
+  const [selectedPeriod, setSelectedPeriod] = useState<'all' | 'week' | 'month' | 'year'>('all');
   const [selectedYear, setSelectedYear] = useState<number>(new Date().getFullYear());
 
   useEffect(() => {
@@ -82,6 +83,67 @@ const AnalyticsPage: React.FC = () => {
 
   const monthStats = getMonthStats();
 
+  const getCurrentStats = () => {
+    let filteredEntries = entries;
+    
+    if (selectedPeriod === 'week') {
+      filteredEntries = entries.filter(entry => {
+        const date = new Date(entry.date);
+        return getWeekNumber(date) === selectedWeek && date.getFullYear() === selectedYear;
+      });
+    } else if (selectedPeriod === 'month') {
+      const currentMonth = new Date().getMonth();
+      filteredEntries = entries.filter(entry => {
+        const date = new Date(entry.date);
+        return date.getMonth() === currentMonth && date.getFullYear() === selectedYear;
+      });
+    } else if (selectedPeriod === 'year') {
+      filteredEntries = entries.filter(entry => {
+        const date = new Date(entry.date);
+        return date.getFullYear() === selectedYear;
+      });
+    }
+    // 'all' utilise toutes les entrées
+
+    const totalWorked = filteredEntries.reduce((sum, entry) => {
+      if (entry.entryTime && entry.exitTime) {
+        const worked = calculateWorkedHours(entry.entryTime, entry.exitTime, entry.pauseTime, entry.pauseStartTime, entry.pauseEndTime);
+        return sum + worked;
+      }
+      return sum;
+    }, 0);
+
+    const totalExpected = filteredEntries.reduce((sum, entry) => sum + entry.expectedHours, 0);
+    
+    const completedDays = filteredEntries.filter(entry => isDayComplete(entry));
+    const totalWorkedForOvertime = completedDays.reduce((sum, entry) => {
+      const worked = calculateWorkedHours(entry.entryTime!, entry.exitTime!, entry.pauseTime, entry.pauseStartTime, entry.pauseEndTime);
+      return sum + worked;
+    }, 0);
+    const totalExpectedForOvertime = completedDays.reduce((sum, entry) => sum + entry.expectedHours, 0);
+    const overtime = totalWorkedForOvertime - totalExpectedForOvertime;
+    
+    const totalPauseTime = filteredEntries.reduce((sum, entry) => {
+      if (entry.pauseStartTime && entry.pauseEndTime) {
+        const pauseStart = new Date(`2000-01-01T${entry.pauseStartTime}`);
+        const pauseEnd = new Date(`2000-01-01T${entry.pauseEndTime}`);
+        return sum + (pauseEnd.getTime() - pauseStart.getTime()) / (1000 * 60 * 60);
+      }
+      return sum + (entry.pauseTime || 0) / 60;
+    }, 0);
+
+    return {
+      totalWorked,
+      totalExpected,
+      overtime,
+      daysWorked: filteredEntries.filter(e => e.entryTime && e.exitTime).length,
+      totalPauseTime,
+      averagePausePerDay: filteredEntries.filter(e => e.entryTime && e.exitTime).length > 0 ? totalPauseTime / filteredEntries.filter(e => e.entryTime && e.exitTime).length : 0
+    };
+  };
+
+  const currentStats = getCurrentStats();
+
   // Debug: afficher les données brutes
   console.log('=== Debug Analytics ===');
   console.log('Entries:', entries);
@@ -101,12 +163,14 @@ const AnalyticsPage: React.FC = () => {
             <div className="bg-purple-900/20 p-4 rounded-lg border border-purple-500/30">
               <div className="flex items-center justify-between">
                 <div>
-                  <p className="text-sm text-purple-300 font-medium">Mois en cours</p>
+                  <p className="text-sm text-purple-300 font-medium">
+                    {selectedPeriod === 'all' ? 'Total' : selectedPeriod === 'week' ? 'Semaine' : selectedPeriod === 'month' ? 'Mois' : 'Année'}
+                  </p>
                   <p className="text-2xl font-bold neon-text text-purple-200">
-                    {formatHours(monthStats.totalWorked)}
+                    {formatHours(currentStats.totalWorked)}
                   </p>
                   <p className="text-xs text-purple-400">
-                    sur {formatHours(monthStats.totalExpected)} attendu
+                    sur {formatHours(currentStats.totalExpected)} attendu
                   </p>
                 </div>
                 <Calendar className="text-purple-400" size={24} />
@@ -117,8 +181,8 @@ const AnalyticsPage: React.FC = () => {
               <div className="flex items-center justify-between">
                 <div>
                   <p className="text-sm text-purple-300 font-medium">Heures supp.</p>
-                  <p className={`text-2xl font-bold neon-text ${monthStats.overtime >= 0 ? 'text-green-400' : 'text-red-400'}`}>
-                    {monthStats.overtime >= 0 ? '+' : ''}{formatHours(monthStats.overtime)}
+                  <p className={`text-2xl font-bold neon-text ${currentStats.overtime >= 0 ? 'text-green-400' : 'text-red-400'}`}>
+                    {currentStats.overtime >= 0 ? '+' : ''}{formatHours(currentStats.overtime)}
                   </p>
                 </div>
                 <TrendingUp className="text-purple-400" size={24} />
@@ -130,7 +194,7 @@ const AnalyticsPage: React.FC = () => {
                 <div>
                   <p className="text-sm text-purple-300 font-medium">Jours travail</p>
                   <p className="text-2xl font-bold neon-text text-purple-200">
-                    {monthStats.daysWorked}
+                    {currentStats.daysWorked}
                   </p>
                 </div>
                 <Clock className="text-purple-400" size={24} />
@@ -142,7 +206,7 @@ const AnalyticsPage: React.FC = () => {
                 <div>
                   <p className="text-sm text-purple-300 font-medium">Moyenne/jour</p>
                   <p className="text-2xl font-bold neon-text text-purple-200">
-                    {monthStats.daysWorked > 0 ? formatHours(monthStats.totalWorked / monthStats.daysWorked) : '0h00'}
+                    {currentStats.daysWorked > 0 ? formatHours(currentStats.totalWorked / currentStats.daysWorked) : '0h00'}
                   </p>
                 </div>
                 <BarChart3 className="text-purple-400" size={24} />
@@ -154,7 +218,7 @@ const AnalyticsPage: React.FC = () => {
                 <div>
                   <p className="text-sm text-purple-300 font-medium">Total pauses</p>
                   <p className="text-2xl font-bold neon-text text-purple-200">
-                    {formatHours(monthStats.totalPauseTime)}
+                    {formatHours(currentStats.totalPauseTime)}
                   </p>
                 </div>
                 <Coffee className="text-purple-400" size={24} />
@@ -166,7 +230,7 @@ const AnalyticsPage: React.FC = () => {
                 <div>
                   <p className="text-sm text-purple-300 font-medium">Moy. pause</p>
                   <p className="text-2xl font-bold neon-text text-purple-200">
-                    {monthStats.averagePausePerDay > 0 ? formatHours(monthStats.averagePausePerDay) : '-'}
+                    {currentStats.averagePausePerDay > 0 ? formatHours(currentStats.averagePausePerDay) : '-'}
                   </p>
                 </div>
                 <Coffee className="text-purple-400" size={24} />
